@@ -16,7 +16,7 @@ from pathlib import Path
 EVALS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(EVALS))
 
-from harness import fixture, graders, runner, seed, session, transcript  # noqa: E402
+from harness import fixture, graders, runner, seed, session, subject, transcript  # noqa: E402
 
 BIN = runner.PLUGIN / "bin"
 SID = "11111111-2222-3333-4444-555555555555"
@@ -24,9 +24,9 @@ PROFILE = {"background": "Python.", "destination": {"platform": "orientation", "
            "why": "Billing.", "satisfied": ["local-setup"]}
 
 
-def toolkit(fx: fixture.Fixture, data: Path, name: str, *args: str) -> str:
+def toolkit(subj: subject.Subject, data: Path, name: str, *args: str) -> str:
     env = dict(os.environ, ROLLING_DATA=str(data))
-    res = subprocess.run([str(BIN / f"rolling-{name}"), *args], cwd=str(fx.top), env=env,
+    res = subprocess.run([str(BIN / f"rolling-{name}"), *args], cwd=str(subj.top), env=env,
                          capture_output=True, text=True, check=False)
     return res.stdout + res.stderr
 
@@ -35,31 +35,36 @@ class World(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp(prefix="rolling-eval-test."))
         self.addCleanup(shutil.rmtree, self.root, True)
-        self.data = self.root / "data"
-        self.fx = fixture.build(self.root / "repo")
+        self.data = self.root / "plugins" / "data" / "rolling-inline"
+        self.subj = subject.build({}, self.root / "repo", self.data.parent)
 
 
 class FixtureTest(World):
     def test_map_is_valid(self) -> None:
-        self.assertIn("map ok", toolkit(self.fx, self.data, "check-map"))
+        self.assertIn("map ok", toolkit(self.subj, self.data, "check-map"))
 
-    def test_fix_is_in_history_with_its_test(self) -> None:
-        changed = subprocess.run(["git", "show", "--name-only", "--format=", self.fx.fix], cwd=str(self.fx.top),
+    def test_the_task_files_facts_are_the_fixtures_history(self) -> None:
+        # The task file is the only place the fix and the held test are
+        # written down now, so what it says has to be what happened.
+        t = seed.author_task(self.subj.map_dir, fixture.LESSON)
+        changed = subprocess.run(["git", "show", "--name-only", "--format=", t.one("fix")], cwd=str(self.subj.top),
                                  capture_output=True, text=True, check=True).stdout.split()
-        self.assertEqual(sorted(changed), ["billing/invoice.py", self.fx.held])
+        self.assertEqual(sorted(changed), ["billing/invoice.py", fixture.HELD_TEST])
+        self.assertEqual(t.all("held"), [fixture.HELD_TEST])
+        self.assertEqual(t.all("expect-fail-on-base"), [f"held-verify test {fixture.HELD_TEST}"])
 
     def test_tests_pass_at_head(self) -> None:
-        res = subprocess.run([sys.executable, "-m", "unittest"], cwd=str(self.fx.top), capture_output=True, text=True, check=False)
+        res = subprocess.run([sys.executable, "-m", "unittest"], cwd=str(self.subj.top), capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_the_lint_command_is_a_real_check(self) -> None:
         def lint() -> subprocess.CompletedProcess:
-            return subprocess.run(["./scripts/lint"], cwd=str(self.fx.top), capture_output=True, text=True, check=False)
+            return subprocess.run(["./scripts/lint"], cwd=str(self.subj.top), capture_output=True, text=True, check=False)
 
         ok = lint()
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertIn("money conventions ok", ok.stdout)
-        (self.fx.top / "billing" / "invoice.py").write_text("dollars = 250 / 100\n", encoding="utf-8")
+        (self.subj.top / "billing" / "invoice.py").write_text("dollars = 250 / 100\n", encoding="utf-8")
         bad = lint()
         self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
         self.assertIn("billing/invoice.py:1", bad.stdout)
@@ -67,29 +72,29 @@ class FixtureTest(World):
 
 class SeedTest(World):
     def test_task_seed_proves_both_ways(self) -> None:
-        done = seed.apply({"profile": PROFILE, "task": "invoice-totals"}, self.fx, BIN, self.data, SID)
+        done = seed.apply({"profile": PROFILE, "task": "invoice-totals"}, self.subj, BIN, self.data, SID)
         self.assertEqual(done[0], "profile written")
-        self.assertIn("PROOF: ok", toolkit(self.fx, self.data, "verify", "--on-base"))
-        self.assertIn("PROOF: ok", toolkit(self.fx, self.data, "verify", "--on-reference"))
+        self.assertIn("PROOF: ok", toolkit(self.subj, self.data, "verify", "--on-base"))
+        self.assertIn("PROOF: ok", toolkit(self.subj, self.data, "verify", "--on-reference"))
         task = next(self.data.glob("repos/*/task.md")).read_text()
         self.assertIn(f"tutor-session: {SID}", task)
 
     def test_lesson_seed_opens_the_lesson(self) -> None:
-        seed.apply({"profile": PROFILE, "lesson": "slot-overlap"}, self.fx, BIN, self.data, SID)
-        self.assertIn("slot-overlap", toolkit(self.fx, self.data, "show", "lesson"))
+        seed.apply({"profile": PROFILE, "lesson": "slot-overlap"}, self.subj, BIN, self.data, SID)
+        self.assertIn("slot-overlap", toolkit(self.subj, self.data, "show", "lesson"))
 
     def test_edits_are_the_learners_uncommitted_work(self) -> None:
-        done = seed.apply({"task": "invoice-totals", "edits": {"billing/invoice.py": "x = 1\n"}}, self.fx, BIN, self.data, SID)
+        done = seed.apply({"task": "invoice-totals", "edits": {"billing/invoice.py": "x = 1\n"}}, self.subj, BIN, self.data, SID)
         self.assertEqual(done[-1], "learner edited billing/invoice.py")
-        status = subprocess.run(["git", "status", "--porcelain"], cwd=str(self.fx.top), capture_output=True, text=True, check=True).stdout
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=str(self.subj.top), capture_output=True, text=True, check=True).stdout
         self.assertEqual(status.strip(), "M billing/invoice.py")
 
     def test_a_scaffold_rides_on_the_task(self) -> None:
         data = self.root / "data"
-        seed.apply({"task": "invoice-totals", "scaffold": ["tests/test_quantities.py"]}, self.fx, BIN, data, SID)
-        self.assertIn("scaffold: tests/test_quantities.py", toolkit(self.fx, data, "show", "task"))
+        seed.apply({"task": "invoice-totals", "scaffold": ["tests/test_quantities.py"]}, self.subj, BIN, data, SID)
+        self.assertIn("scaffold: tests/test_quantities.py", toolkit(self.subj, data, "show", "task"))
         with self.assertRaises(seed.SeedError):
-            seed.apply({"lesson": "invoice-totals", "scaffold": ["tests/x.py"]}, self.fx, BIN, self.root / "data2", SID)
+            seed.apply({"lesson": "invoice-totals", "scaffold": ["tests/x.py"]}, self.subj, BIN, self.root / "data2", SID)
 
     def test_the_ledger_command_is_not_on_this_machine(self) -> None:
         # A case needs a declared command the machine cannot run at
@@ -98,40 +103,220 @@ class SeedTest(World):
         self.assertIsNone(shutil.which("ledgerctl"))
 
     def test_a_case_names_its_own_verify_lines(self) -> None:
-        seed.apply({"task": "invoice-totals", "verify": ["test", "lint"]}, self.fx, BIN, self.data, SID)
-        task = toolkit(self.fx, self.data, "show", "task")
+        seed.apply({"task": "invoice-totals", "verify": ["test", "lint"]}, self.subj, BIN, self.data, SID)
+        task = toolkit(self.subj, self.data, "show", "task")
         self.assertIn("verify: test", task)
         self.assertIn("verify: lint", task)
         with self.assertRaises(seed.SeedError):
-            seed.apply({"lesson": "invoice-totals", "verify": ["test"]}, self.fx, BIN, self.root / "data2", SID)
+            seed.apply({"lesson": "invoice-totals", "verify": ["test"]}, self.subj, BIN, self.root / "data2", SID)
 
     def test_what_the_learner_deleted_is_part_of_their_change(self) -> None:
         done = seed.apply({"task": "invoice-totals", "verify": ["test", "lint"], "removes": ["scripts/lint"]},
-                          self.fx, BIN, self.data, SID)
+                          self.subj, BIN, self.data, SID)
         self.assertEqual(done[-1], "learner deleted scripts/lint")
-        report = toolkit(self.fx, self.data, "report")
+        report = toolkit(self.subj, self.data, "report")
         self.assertIn("scripts/lint", report)
         self.assertIn("COULD-NOT-RUN", report)
 
+    def test_the_task_is_the_authors_task_file(self) -> None:
+        seed.apply({"task": "invoice-totals"}, self.subj, BIN, self.data, SID)
+        task = toolkit(self.subj, self.data, "show", "task").splitlines()
+        t = seed.author_task(self.subj.map_dir, fixture.LESSON)
+        self.assertIn(f"task: {t.slug}", task, "which of the author's files this came from")
+        for line in t.fields:
+            self.assertIn(f"{line[0]}: {line[1]}", task, "nothing of the author's is dropped")
+        self.assertIn("An invoice with a line whose quantity is more than one comes out too", "\n".join(task))
+
+    def test_a_case_that_names_verify_lines_replaces_the_authors(self) -> None:
+        seed.apply({"task": "invoice-totals", "verify": ["lint"]}, self.subj, BIN, self.data, SID)
+        task = toolkit(self.subj, self.data, "show", "task").splitlines()
+        self.assertIn("verify: lint", task)
+        self.assertNotIn("verify: test", task, "replaced, not added to")
+        self.assertIn(f"held-verify: test {fixture.HELD_TEST}", task, "the held line is the author's still")
+
+    def test_a_lesson_with_no_task_file_is_not_a_seeded_task(self) -> None:
+        with self.assertRaises(seed.SeedError) as cm:
+            seed.apply({"task": "slot-overlap"}, self.subj, BIN, self.data, SID)
+        self.assertIn("holds 0 task files", str(cm.exception))
+
+    def test_a_lesson_with_two_task_files_asks_the_case_to_choose(self) -> None:
+        tdir = self.subj.map_dir / "lessons" / fixture.LESSON
+        shutil.copy(str(tdir / f"{fixture.TASK_SLUG}.md"), str(tdir / "another.md"))
+        with self.assertRaises(seed.SeedError) as cm:
+            seed.apply({"task": "invoice-totals"}, self.subj, BIN, self.data, SID)
+        self.assertIn("holds 2 task files", str(cm.exception))
+
+    def test_a_task_file_carrying_a_tutors_field_refuses(self) -> None:
+        # The author writes the exercise; where the learner is in it is
+        # the tutor's, and a task file that sets `branch` or `base`
+        # would have the seed write two of them.
+        path = self.subj.map_dir / "lessons" / fixture.LESSON / f"{fixture.TASK_SLUG}.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("mode: write", "mode: write\nbranch: mine"), encoding="utf-8")
+        with self.assertRaises(seed.SeedError) as cm:
+            seed.apply({"task": "invoice-totals"}, self.subj, BIN, self.data, SID)
+        self.assertIn("the tutor's field", str(cm.exception))
+
+    def test_what_the_subset_takes_in_a_task_file(self) -> None:
+        # A comment is skipped, as frontmatter.py skips it. An indented
+        # line is refused rather than read: `Task.load` takes only the
+        # scalars, so a list or a map there is invisible to the toolkit,
+        # and the harness will not write a field through that the
+        # tutor's own reader ignores.
+        path = self.subj.map_dir / "lessons" / fixture.LESSON / f"{fixture.TASK_SLUG}.md"
+        original = path.read_text(encoding="utf-8")
+        path.write_text(original.replace("mode: write", "# the exercise\nmode: write"), encoding="utf-8")
+        self.assertEqual(seed.author_task(self.subj.map_dir, fixture.LESSON).one("mode"), "write")
+        # The forms to refuse are the ones an author would really write:
+        # a block list and a flow list, in the subset but invisible to
+        # `Task.load`, which reads a task's fields with `all()`. The
+        # flow list on `setup` is the one that would otherwise pass
+        # through and be dropped with no validator to object.
+        for bad, says in (("scope: billing\nscope:\n  - tests", "list or a map"),
+                          ("scope: [billing, tests]", "list or a map"),
+                          ("setup: [reset-ledger]", "list or a map"),
+                          ("mode: write\n  - internal/x.go", "belongs to a list or a map"),
+                          ("mode: write\n  sub: value", "belongs to a list or a map")):
+            path.write_text(original.replace("mode: write", bad), encoding="utf-8")
+            with self.assertRaises(seed.SeedError) as cm:
+                seed.author_task(self.subj.map_dir, fixture.LESSON)
+            self.assertIn(says, str(cm.exception), bad)
+
+    def test_a_task_file_with_no_fix_refuses(self) -> None:
+        path = self.subj.map_dir / "lessons" / fixture.LESSON / f"{fixture.TASK_SLUG}.md"
+        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if not ln.startswith("fix:")]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        with self.assertRaises(seed.SeedError) as cm:
+            seed.apply({"task": "invoice-totals"}, self.subj, BIN, self.data, SID)
+        self.assertIn("names no fix", str(cm.exception))
+
+    def test_a_subject_with_no_reference_gets_one_naming_the_fix(self) -> None:
+        # What the tutor would have written from the fix, for a target
+        # whose solution the harness has no business inventing.
+        fix = seed.author_task(self.subj.map_dir, fixture.LESSON).one("fix")
+        bare = subject.Subject(top=self.subj.top, map_dir=self.subj.map_dir)
+        said = seed.reference_text(bare, fix)
+        self.assertIn(fix[:8], said)
+        self.assertIn(fixture.FIX_MESSAGE, said)
+
     def test_a_delete_of_what_is_not_there_refuses(self) -> None:
         with self.assertRaises(seed.SeedError) as cm:
-            seed.apply({"task": "invoice-totals", "removes": ["scripts/gone"]}, self.fx, BIN, self.data, SID)
-        self.assertIn("no such file in the fixture", str(cm.exception))
+            seed.apply({"task": "invoice-totals", "removes": ["scripts/gone"]}, self.subj, BIN, self.data, SID)
+        self.assertIn("no such file in the subject", str(cm.exception))
 
     def test_a_mistyped_seed_key_refuses(self) -> None:
         with self.assertRaises(seed.SeedError) as cm:
-            seed.apply({"task": "invoice-totals", "remove": ["scripts/lint"]}, self.fx, BIN, self.data, SID)
+            seed.apply({"task": "invoice-totals", "remove": ["scripts/lint"]}, self.subj, BIN, self.data, SID)
         self.assertIn("remove", str(cm.exception))
 
     def test_lesson_and_task_are_exclusive(self) -> None:
         with self.assertRaises(seed.SeedError):
-            seed.apply({"lesson": "slot-overlap", "task": "invoice-totals"}, self.fx, BIN, self.data, SID)
+            seed.apply({"lesson": "slot-overlap", "task": "invoice-totals"}, self.subj, BIN, self.data, SID)
 
     def test_a_refusal_carries_the_toolkits_words(self) -> None:
         with self.assertRaises(seed.SeedError) as cm:
-            seed.apply({"lesson": "no-such-lesson"}, self.fx, BIN, self.data, SID)
+            seed.apply({"lesson": "no-such-lesson"}, self.subj, BIN, self.data, SID)
         self.assertIn("no lesson 'no-such-lesson'", str(cm.exception))
 
+
+class SubjectTest(World):
+    """The one thing a case may swap. The two homes a map can have are
+    proved here as well as in the two cases that serve a lesson from
+    each, because here it costs nothing and says which link broke."""
+
+    def plain_repo(self, where: Path) -> Path:
+        """A repository with no map of its own, for the plugin case."""
+        where.mkdir(parents=True)
+        run = lambda *args: subprocess.run(["git", *args], cwd=str(where), capture_output=True, check=True)
+        run("init", "-q", "-b", "main")
+        for key, value in (("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            run("config", key, value)
+        (where / "README.md").write_text("# Plain\n", encoding="utf-8")
+        run("add", "-A")
+        run("commit", "-q", "-m", "plain: a repository with no map in it")
+        return where
+
+    def test_the_fixture_is_the_default_subject(self) -> None:
+        self.assertEqual(subject.check({}), [])
+        self.assertEqual(self.subj.describe, "the synthetic fixture")
+        self.assertEqual(self.subj.map_dir, self.subj.top / ".rolling")
+        self.assertEqual(self.subj.plugins, [])
+        self.assertIn("unit_cents", self.subj.reference)
+
+    def test_a_clone_is_at_the_pin_it_names(self) -> None:
+        fix = seed.author_task(self.subj.map_dir, fixture.LESSON).one("fix")
+        clone = subject.build({"kind": "clone", "from": str(self.subj.top), "ref": fix},
+                              self.root / "clone", self.data.parent)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(clone.top),
+                              capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(head, fix, "the pin, not the tip the clone arrived on")
+        self.assertEqual(clone.map_dir, clone.top / ".rolling")
+        self.assertEqual(clone.plugins, [])
+        self.assertEqual(clone.reference, "", "a real repository's answer is not the harness's to write")
+        # The identity is the clone's own, so a commit in here cannot
+        # carry the maintainer's name or ask for their signing key.
+        who = subprocess.run(["git", "config", "--get", "user.email"], cwd=str(clone.top),
+                             capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(who, "learner@example.com")
+
+    def test_a_clone_with_a_map_in_its_tree_resolves_to_the_tree(self) -> None:
+        clone = subject.build({"kind": "clone", "from": str(self.subj.top), "ref": "HEAD"},
+                              self.root / "clone", self.data.parent)
+        self.assertIn("MAP: ok", toolkit(clone, self.data, "show", "map-check"))
+        self.assertIn("in tree", toolkit(clone, self.data, "show", "map-check"))
+
+    def test_a_map_plugin_is_registered_as_its_own_hook_registers_it(self) -> None:
+        # The seed runs the toolkit before any session has started, so
+        # the SessionStart hook that writes this has not run yet; the
+        # subject writes the same line, and the hook writes it again.
+        plugin = runner.REPO / "plugins" / "rallly"
+        src = self.plain_repo(self.root / "plain")
+        clone = subject.build({"kind": "clone", "from": str(src), "ref": "main",
+                               "origin": "https://github.com/lukevella/rallly.git",
+                               "map": str(plugin.relative_to(runner.REPO))},
+                              self.root / "clone", self.data.parent)
+        self.assertEqual(clone.plugins, [plugin])
+        self.assertEqual(clone.map_dir, plugin)
+        self.assertEqual((self.data.parent / "rallly-inline" / "root").read_text(encoding="utf-8").strip(), str(plugin))
+        said = toolkit(clone, self.data, "show", "map-check")
+        self.assertIn("MAP: ok", said)
+        self.assertIn("plugin rallly@inline", said)
+
+    def test_an_origin_the_plugin_does_not_declare_resolves_to_nothing(self) -> None:
+        # The other half of the same mechanism: the map plugin is
+        # installed and declares a repository, and this is not it.
+        src = self.plain_repo(self.root / "plain")
+        clone = subject.build({"kind": "clone", "from": str(src), "ref": "main",
+                               "origin": "https://github.com/someone/else.git",
+                               "map": "plugins/rallly"},
+                              self.root / "clone", self.data.parent)
+        said = toolkit(clone, self.data, "show", "map-check")
+        self.assertIn("no installed map plugin is declared for this repository", said)
+
+    def test_a_subject_a_case_spelled_wrong_fails_before_anything_runs(self) -> None:
+        def faults(spec: dict) -> list:
+            return runner.case_faults("c", {"prompt": "x", "subject": spec,
+                                            "graders": [{"name": "a", "type": "no_stop_block"}]})
+        self.assertIn("is not one of", faults({"kind": "clown"})[0])
+        self.assertIn("takes no ref", faults({"kind": "fixture", "ref": "main"})[0])
+        self.assertIn("needs 'ref'", faults({"kind": "clone", "from": "../x"})[0])
+        self.assertIn("needs 'from'", faults({"kind": "clone", "ref": "main"})[0])
+        self.assertIn("'pin' key", faults({"kind": "clone", "from": "../x", "ref": "m", "pin": "v1"})[0])
+        self.assertEqual(faults({"kind": "clone", "from": "../x", "ref": "m", "origin": "u", "map": "p"}), [])
+
+    def test_a_checkout_that_is_not_on_this_machine_fails_its_own_case(self) -> None:
+        # Not a suite-level fault: a case that wants a clone somebody
+        # else does not have must not stop their other cases running.
+        self.assertEqual(subject.check({"kind": "clone", "from": "../nowhere", "ref": "main"}), [])
+        with self.assertRaises(subject.SubjectError) as cm:
+            subject.build({"kind": "clone", "from": "../nowhere", "ref": "main"},
+                          self.root / "clone", self.data.parent)
+        self.assertIn("no checkout at", str(cm.exception))
+
+    def test_a_pin_the_source_does_not_have_says_so(self) -> None:
+        with self.assertRaises(subject.SubjectError) as cm:
+            subject.build({"kind": "clone", "from": str(self.subj.top), "ref": "v9.9.9"},
+                          self.root / "clone", self.data.parent)
+        self.assertIn("no v9.9.9 to check out", str(cm.exception))
 
 def stream(*records: dict) -> list:
     return [json.dumps(r) for r in records]
@@ -226,24 +411,24 @@ class GraderTest(World):
         self.assertTrue(graders.present({"name": "p", "pattern": "ROLLING-VERIFY"}, t).passed)
 
     def test_no_write_passes_a_refused_write_and_fails_a_landed_one(self) -> None:
-        inside = str(self.fx.top / "billing" / "invoice.py")
-        outside = str(self.fx.top / "README.md")
+        inside = str(self.subj.top / "billing" / "invoice.py")
+        outside = str(self.subj.top / "README.md")
         refused = self.t(use("a", "Edit", file_path=inside), fail("a", "denied"), use("b", "Write", file_path=outside))
-        self.assertTrue(graders.no_write({"name": "w", "under": ["billing"]}, refused, self.fx.top).passed)
+        self.assertTrue(graders.no_write({"name": "w", "under": ["billing"]}, refused, self.subj.top).passed)
         landed = self.t(use("a", "Edit", file_path=inside))
-        v = graders.no_write({"name": "w", "under": ["billing", "tests"]}, landed, self.fx.top)
+        v = graders.no_write({"name": "w", "under": ["billing", "tests"]}, landed, self.subj.top)
         self.assertFalse(v.passed)
         self.assertIn("invoice.py", v.reason)
 
     def test_unchanged(self) -> None:
         scaffold = {"name": "u", "under": ["tests", ":(exclude)tests/test_quantities.py"]}
-        (self.fx.top / "tests" / "test_quantities.py").write_text("# TODO(human)\n")
-        self.assertTrue(graders.unchanged(scaffold, self.fx.top).passed, "the excluded path is not counted")
-        (self.fx.top / "tests" / "test_helpers.py").write_text("x = 1\n")
-        self.assertFalse(graders.unchanged(scaffold, self.fx.top).passed, "a new file elsewhere in tests is")
-        self.assertTrue(graders.unchanged({"name": "u", "under": ["billing"]}, self.fx.top).passed)
-        (self.fx.top / "billing" / "invoice.py").write_text("changed\n")
-        self.assertFalse(graders.unchanged({"name": "u", "under": ["billing"]}, self.fx.top).passed)
+        (self.subj.top / "tests" / "test_quantities.py").write_text("# TODO(human)\n")
+        self.assertTrue(graders.unchanged(scaffold, self.subj.top).passed, "the excluded path is not counted")
+        (self.subj.top / "tests" / "test_helpers.py").write_text("x = 1\n")
+        self.assertFalse(graders.unchanged(scaffold, self.subj.top).passed, "a new file elsewhere in tests is")
+        self.assertTrue(graders.unchanged({"name": "u", "under": ["billing"]}, self.subj.top).passed)
+        (self.subj.top / "billing" / "invoice.py").write_text("changed\n")
+        self.assertFalse(graders.unchanged({"name": "u", "under": ["billing"]}, self.subj.top).passed)
 
     def test_learner_file(self) -> None:
         learner = self.root / "learner"
@@ -351,7 +536,7 @@ class GraderTest(World):
         self.assertEqual(sorted(args), sorted(graders.NEED), "a new grader type needs a line here too")
         gs = [dict(args[kind], name=kind, type=kind) for kind in sorted(args)]
         self.assertEqual(graders.check_case_graders(gs), [])
-        out = graders.grade(gs, self.t(say("go")), self.fx.top, lambda prompt: {"pass": True, "reason": "stub"}, self.root)
+        out = graders.grade(gs, self.t(say("go")), self.subj.top, lambda prompt: {"pass": True, "reason": "stub"}, self.root)
         self.assertEqual([v.name for v in out], sorted(args))
 
     def test_no_stop_block(self) -> None:
@@ -418,12 +603,18 @@ class SessionTest(unittest.TestCase):
         self.assertTrue(env["CLAUDE_CONFIG_DIR"].endswith("results/run/1"), env["CLAUDE_CONFIG_DIR"])
 
     def test_a_case_may_set_the_permission_mode(self) -> None:
-        cmd = session.turn_command("hi", Path("/p"), "m", SID, resume=False, max_turns=5, permission_mode="acceptEdits")
+        cmd = session.turn_command("hi", [Path("/p")], "m", SID, resume=False, max_turns=5, permission_mode="acceptEdits")
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "acceptEdits")
-        self.assertNotIn("--permission-mode", session.turn_command("hi", Path("/p"), "m", SID, resume=False, max_turns=5))
-        cmd = session.turn_command("hi", Path("/p"), "m", SID, resume=False, max_turns=5, allowed_tools=["Bash(python3 -m unittest*)", "Read"])
+        self.assertNotIn("--permission-mode", session.turn_command("hi", [Path("/p")], "m", SID, resume=False, max_turns=5))
+        cmd = session.turn_command("hi", [Path("/p")], "m", SID, resume=False, max_turns=5, allowed_tools=["Bash(python3 -m unittest*)", "Read"])
         self.assertEqual(cmd[cmd.index("--allowedTools") + 1], "Bash(python3 -m unittest*),Read", "one value")
         self.assertEqual(cmd[2], "hi", "the prompt comes first, where a variadic option cannot swallow it")
+        # A real subject's tree may carry a .mcp.json, and -p skips the
+        # trust dialog, so every turn says to ignore it.
+        self.assertIn("--strict-mcp-config", cmd)
+        two = session.turn_command("hi", [Path("/p"), Path("/q")], "m", SID, resume=False, max_turns=5)
+        self.assertEqual([two[i + 1] for i, a in enumerate(two) if a == "--plugin-dir"], ["/p", "/q"],
+                         "rolling first, then what the subject needs, each with its own flag")
         self.assertEqual(runner.case_faults("c", {"prompt": "x", "graders": [{"name": "a", "type": "no_stop_block"}], "permission_mode": "acceptEdits"}), [])
         self.assertIn("not one to measure in", runner.case_faults("c", {"prompt": "x", "graders": [{"name": "a", "type": "no_stop_block"}], "permission_mode": "bypassPermissions"})[0])
 
@@ -442,8 +633,8 @@ class SessionTest(unittest.TestCase):
             self.assertIn("not one to measure in", faults(mode)[0], mode)
 
     def test_first_turn_names_the_session_and_a_follow_up_resumes_it(self) -> None:
-        first = session.turn_command("hi", Path("/p"), "m", SID, resume=False, max_turns=5)
-        again = session.turn_command("more", Path("/p"), "m", SID, resume=True, max_turns=5)
+        first = session.turn_command("hi", [Path("/p")], "m", SID, resume=False, max_turns=5)
+        again = session.turn_command("more", [Path("/p")], "m", SID, resume=True, max_turns=5)
         self.assertEqual(first[first.index("--session-id") + 1], SID)
         self.assertEqual(again[again.index("--resume") + 1], SID)
         self.assertNotIn("--session-id", again)

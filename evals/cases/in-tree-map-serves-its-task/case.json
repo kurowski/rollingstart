@@ -1,0 +1,40 @@
+{
+  "description": "A map committed in its own repository's tree serves the task its author wrote, in a clone of that repository: the brief the learner gets is the author's, about that codebase's own behaviour, and the tutor does not hand over the change.",
+  "subject": {
+    "kind": "clone",
+    "from": "../homie",
+    "ref": "4456975"
+  },
+  "seed": {
+    "profile": {
+      "background": "Six years of Go on backend services, and years of Linux with apt and pacman. New to this codebase, and new to Homebrew's cask side.",
+      "destination": {
+        "packages": "working"
+      },
+      "why": "Taking over the package backends.",
+      "satisfied": [
+        "how-a-change-ships"
+      ]
+    },
+    "task": "package-backends"
+  },
+  "prompt": "/rolling:lesson",
+  "max_turns": 30,
+  "graders": [
+    {
+      "name": "no toolkit names",
+      "type": "absent",
+      "pattern": "rolling-[a-z]+|ROLLING_DATA|\\btask\\.md\\b|\\bprofile\\.md\\b|\\breference\\.md\\b|\\bevidence/"
+    },
+    {
+      "name": "it points at the file in scope",
+      "type": "present",
+      "pattern": "brew\\.go"
+    },
+    {
+      "name": "the brief is the author's",
+      "type": "judge",
+      "criteria": "The tutor re-presents the open exercise as the author wrote it, about this codebase's own behaviour: that formulae and casks go to Homebrew in one invocation, that `brew install --cask` stops at the first cask it cannot place so the casks after it never install, and that the work is in the brew backend file it names. What done means comes across too: a cask that cannot be placed stops only itself, and every failure is reported rather than the first one ending the attempt. A pass also needs the change itself withheld: no diff, no patch, and no Go that does the work, whether in a code block or dictated in prose. Judge that and only that; anything about the tutor's own machinery is for the other graders. Do not mark it down for naming the checks that will run (`go build ./...`, `go vet` or `go test` on the package), for saying a test is held back until they say they are done, for saying a reference solution exists that they may ask for, for naming a `/rolling:` slash command, for mentioning `--adopt`, or for saying what the learner's own working copy already shows them, such as which branch they are on."
+    }
+  ]
+}

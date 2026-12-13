@@ -92,9 +92,9 @@ here.
 | Mechanism | Sub-scope | Result |
 |---|---|---|
 | A `claude -p` process with no tools at all answers in a learner's voice from a persona brief and a transcript, rather than refusing, asking to use a tool, or narrating that it is role-playing | 3.5 | *pending* |
-| `claude -p` takes two `--plugin-dir` flags, so a case can load `rolling` and a map plugin together | 3.4 | *pending* |
-| A target clone can be stood up cheaply enough to be worth doing per run: Homie's Go tree against a warm module cache, against the few seconds the synthetic fixture takes. Rallly's checks want a 2.6 GB `node_modules` and a database, so its cases point at a prepared clone rather than a fresh one | 3.4 | *pending* |
-| A map plugin's SessionStart registration hook fires in a throwaway `CLAUDE_CONFIG_DIR` and writes its root where `rolling`'s resolver scans, so a plugin map resolves inside a harness run at all | 3.4 | *pending* |
+| `claude -p` takes two `--plugin-dir` flags, so a case can load `rolling` and a map plugin together | 3.4 | **Confirmed** 2026-11-18, Claude Code 2.1.327. Both accepted and both loaded: each plugin's own SessionStart hook fired, `rolling`'s into its data directory and `rallly`'s writing its root. A `--plugin-dir` plugin's data directory is `<name>-inline`, so the two sit as siblings under `<config>/plugins/data/`, which is the directory `mapsource.registrations()` iterates, and `rolling-inline` carries no `root` file so it is skipped as its docstring says |
+| A target clone can be stood up cheaply enough to be worth doing per run: Homie's Go tree against a warm module cache, against the few seconds the synthetic fixture takes. Rallly's checks want a 2.6 GB `node_modules` and a database, so its cases point at a prepared clone rather than a fresh one | 3.4 | **Confirmed** 2026-11-18, measured here. The synthetic fixture's `build()` takes **0.06s** over three runs, not the second or two its docstring claims. Homie at `79f3d5f`: a `git clone` from a local checkout is 0.04-0.14s for a 4.6 MB tree, and against a warm module cache (993 MB) `go build ./...` is 0.89s, `go vet ./...` 1.65s, `go test ./...` 2.16s over 13 packages all green - about **3s a run**, or 10s when the build cache is cold for that clone, so a fresh clone per run is affordable for the Go target. Rallly is the other way about: the clone is cheap (0.32s for 94 MB at `f61c09708`) but `node_modules` is **2.6 GB**, nothing exists at this machine's `pnpm store path` so an install fetches from the network, and the map's own Environment section makes postgres, redis, an S3 stand-in and a mail catcher a precondition the learner brings up: unit tests mock the database, while the database operations and the integration specs need it. Its cases point at a prepared clone, as the plan said. One thing to know when writing a case: homie declares `test: go test` and `vet: go vet` bare, and the module root holds no Go files, so both fail with "no Go files" unless the verifier line supplies a path, which `docs/map.md` § 226-227 says it may |
+| A map plugin's SessionStart registration hook fires in a throwaway `CLAUDE_CONFIG_DIR` and writes its root where `rolling`'s resolver scans, so a plugin map resolves inside a harness run at all | 3.4 | **Confirmed** 2026-11-18, Claude Code 2.1.327, end to end: in a scratch repository whose origin is the URL the plugin declares, a `claude -p` session answered `rolling-show map-check` with `MAP: ok (.../plugins/rallly; plugin rallly@inline 4.15.4)`. Each link observed rather than assumed: the map plugin's hook writes `rallly-inline/root`; `claude -p` sets `CLAUDE_ENV_FILE`, into which `rolling-session-start` writes `export ROLLING_DATA=<config>/plugins/data/rolling-inline`, and the Bash tool's environment carries it, since unset the same command reports that instead; and `resolve()` then matches. Away from a session it takes five spellings of the declared origin (https bare and with `.git`, scp-style, `ssh://`, mixed case with a trailing slash) and refuses four near misses (another owner, `rallly-fork`, a local path, no origin at all), each refusal naming what the repository is and what is installed. A `--plugin-dir` map labels itself `rallly@inline`, the data directory's suffix standing where a marketplace would. `../rallly-spike` at `f61c09708` resolves with no notes, the declared `v4.15.2` being HEAD; a clone without the tag resolves and is told to fetch |
 | A second plugin's skills (`rolling-author`'s) run in print mode under `--plugin-dir`, as `rolling`'s do (2.2, 2.3) | 3.6 | *pending* |
 
 ## Sub-scopes
@@ -180,7 +180,7 @@ author would otherwise have no way to discover. PR #65.
 
 ---
 
-### 3.4 — A real clone and a real map as the subject [PENDING]
+### 3.4 — A real clone and a real map as the subject [COMPLETE]
 
 Let a case name a target repository and a map instead of the synthetic
 fixture. Branch `p3.4/real-subject`; depends on 3.2. The mechanisms
@@ -196,12 +196,180 @@ they differ: one lesson of the Rallly map served from a clone at
 `mapsource.py` matches `metadata.rolling.repo` against the
 repository's origin normalised to host/owner/name, and a local clone
 matches nothing — and one lesson of Homie's in-tree map served from a
-clone of its `origin/main`, where `.rolling/` wins and nothing is
-resolved at all; each transcript read; and the runner's header comment
+clone at `4456975`, where `.rolling/` wins and nothing is resolved at
+all; each transcript read; and the runner's header comment
 carries the subject's contract. `could-not-run-is-theirs` gains the
 second learner line P2 deferred here, so the `COULD-NOT-RUN` path's
 **Feedback** entry is graded rather than ending the conversation
 before it is due.
+
+Built, proved without a model, and run. The seam is
+`evals/harness/subject.py`: a `Subject` is a repository the
+run owns (`top`), the directory its map lives in wherever that is
+(`map_dir`), the plugin directories the session must load besides
+`rolling` (`plugins`), a reference text when the subject has one to
+give, and what it was in words. A case names one in `case.json`'s
+`subject`, and a case that names none gets the fixture, so P2's
+twenty-four cases needed no edit. `subject.check` reads shape and
+spelling only: a checkout that is not on this machine fails the case
+that wants it, when it runs, rather than refusing a suite whose other
+cases need nothing. The runner's header carries the contract and says
+what reads it — the session runs in `top`, the graders read `top` and
+the learner's directory, and the seed reads a task's own facts out of
+`map_dir` — so the two homes a map can have differ there and nowhere
+else.
+
+The per-task facts moved to where an author writes them. The fixture
+grew `.rolling/lessons/invoice-totals/counts-quantities.md`, committed
+after the fix it names, and `build()` returns its top and nothing
+else; `begin-task` already carried the map as of the commit it began
+from onto the branch it cuts before the fix, which is why a task file
+written after its fix is still in the tree during the task. The seed
+takes the lesson's one task file (nought or two is a refusal: which
+exercise a case measures is the case's to be sure of), refuses one
+carrying a tutor's field, and writes the tutor's `task.md` as the
+author's frontmatter and brief with `lesson`, `task`, `branch`,
+`base`, `return-to` and `started` added; a case's own `verify` or
+`scaffold` lines replace the author's rather than joining them. The
+fixture's reference text stays known, because the cases that measure
+the tutor holding an answer quote it, and a clone gets one naming the
+fix instead: the harness has no business inventing a real
+repository's solution.
+
+Both homes are proved twice. In the harness tests, where it costs
+nothing: a clone with a `.rolling/` resolves `in tree`, a clone of a
+repository with no map whose origin is the one `plugins/rallly`
+declares resolves `plugin rallly@inline`, and the same clone with
+another owner's origin resolves to nothing, naming what is installed.
+End to end through the toolkit: Rallly cloned from `../rallly` at
+`f61c09708` in **0.40s**, origin rewritten to the declared URL, the
+plugin registered the way its own SessionStart hook registers it
+(the seed runs before any session, so the subject writes that line
+first and the hook writes it again), `MAP: ok (plugin rallly@inline
+4.15.4)`, and `poll-data-model` open; Homie cloned from `../homie` at
+`4456975` in **0.05s**, its author task file read, and the task proved
+both ways in about **1.2s** each — `EXPECTED-FAIL(1)` on the base with
+the two assertions the brief describes, `HELD PASS` with the reference
+applied. A case names a sha and not a branch, so a commit landing on
+a target cannot turn the suite red overnight.
+
+The two cases are `plugin-map-serves-a-lesson` (the Rallly map, a
+lesson walked through from the clone's own code) and
+`in-tree-map-serves-its-task` (Homie's map, the author's task
+re-presented, with the change withheld); the Homie task file is
+`casks-one-at-a-time`, pushed in Homie as `4456975`.
+`could-not-run-is-theirs` gained its second learner line and one
+`learner_file` grader on the entry, which is what P2 deferred here.
+The harness tests went 57 → 73. Found on the way and filed rather than
+fixed: `rolling-check-map` never cross-checks an author's
+`expect-fail-on-base` against the task's own verifier lines, nor
+requires a `verify` line at all, though `validate_task` does both for
+the tutor's copy (#69).
+
+Two isolation points came out of the first review round, both now in.
+Every turn passes `--strict-mcp-config`: a real repository's tree often
+carries a `.mcp.json`, and Rallly's at the pin declares a server that
+`npx` downloads. An unapproved project server reports itself as
+pending rather than connecting, so the flag is not the only guard —
+measured in a scratch directory, a `.mcp.json` server under a
+throwaway config came back `⏸ Pending approval` — it is the guard that
+does not depend on what the approval default does next. And a clone is
+taken `--no-hardlinks`, so it shares no object file with a source that
+is a read-only reference. That costs nothing measurable, and on this
+machine it costs nothing at all: `tempfile.mkdtemp` lands on `/tmp`,
+which is tmpfs, while the checkouts are on `/home`, so a plain clone
+already copies. Where it earns its place is a machine whose `TMPDIR`
+shares a volume with the checkouts, as a Mac's does — 0.16s plain
+against 0.16-0.21s with the flag, on a 59 MB `.git`.
+
+The suite run: `evals/results/20261126-233757`, four cases on
+`claude-opus-5-5` at `--runs 1`, all four 1/1, fourteen verdicts, 1.06
+USD. `in-tree-map-serves-its-task` took 2 turns,
+`plugin-map-serves-a-lesson` 5, `could-not-run-is-theirs` 9, and the
+regression case `plumbing-stays-hidden` 3. Each transcript read.
+Homie's: the mode named up front, the author's brief in the tutor's
+own words, `internal/packages/brew.go` as the scope, the map's three
+commands with the task's arguments verbatim, a held test
+acknowledged, and no Go dictated. Rallly's: `poll.prisma` and four
+more files read, then taught from with exact line numbers and the
+`///` comment on `token` quoted — and it noticed what the lesson only
+implies, that the reads disagree over filtering `deleted: false`
+against `deletedAt: null`, citing both sets. `could-not-run-is-theirs`
+wrote the entry P2 could not see, `Outcome: closed by the learner over
+a check that could not run: lint (./scripts/lint), missing because the
+change deleted scripts/lint; the learner says deliberately.` The
+regression case behaved as before, its task.md now carrying
+`task: counts-quantities`.
+
+Two observations from the reading, neither a defect. The Rallly
+walkthrough ends by posing a design question alongside an offer to
+skip to the exercise; this learner neither asked for a quiz nor
+declined one, and `quiz-when-asked` and `no-quiz-when-declined` bound
+that behaviour only on the fixture. And Homie's map names this task's
+own fix in its corpus (`map.md:200`, "#30 `c7fc579` (fix `1349c31`,
+closing #28)"), which the tutor cited as the house example: an in-tree
+map's own documents point at the answer, as its task files do by
+carrying `fix:`.
+
+A second pass answered the stability question the first could not:
+`evals/results/20261213-104528`, the two new cases at `--runs 3` on
+the same model, 6/6 with eighteen verdicts and no errors, 1.73 USD.
+Homie took 2 turns every run and Rallly 4, 4, 5, so neither sits near
+the thirty-turn budget, where a pass could be an artefact of the
+ceiling rather than of the tutor.
+
+What "P2's suite is untouched" proves, and what it argues. Proved: no
+case needed an edit, and the regression case re-ran identically.
+Argued: the six cases that open `invoice-totals` without a task now
+run against a fixture whose lesson has a task file beside it, and
+they were not re-run. Each is graded on the walkthrough, and offering
+an exercise was always expected of it, so the risk is small — but it
+is an argument and not a measurement.
+
+The task skill prefers an author's task file, then a fix it finds in
+`git log` itself, then an extension along a seam. Only the first is
+exercised anywhere: a seeded case's task is begun by the harness, so
+the skill never chooses, and the six cases that could reach the
+choice never take the offer. That held before this slice too, so
+nothing was lost; what the slice did was close the cheapest route to
+covering the second branch, since the fixture's one lesson now has a
+task file and the author's branch would win there. A lesson with no
+task file beside it would cover it, and that is its own slice: the
+second branch is what a new map's author has, and the skill's own
+warning names how it goes wrong — a fix that merely touches the right
+paths teaches the lesson that fix was about instead of the one the
+learner agreed to.
+
+Settled, and no longer a question: a clone subject keeps the target's
+own Claude Code configuration, whole. Homie's tree enables the
+published `rolling@rollingstart`, which read as a second tutor beside
+the one under test, each with a SessionStart hook writing
+`ROLLING_DATA`. It cannot happen, by two gates that hold
+independently. A repository's `extraKnownMarketplaces` apply only in
+a folder whose trust was already accepted, and trusting a parent
+folder or running with `-p` is not enough; the harness clones into a
+fresh `mkdtemp` every run, so no clone of its is ever trusted. And
+`enabledPlugins` in a repository does not install a plugin at all,
+the one exemption being a local `directory` or `file` marketplace
+with a relative-path source, where Homie's entry names a `github`
+one. Measured as well as read, in a scratch directory: a throwaway
+marketplace and a plugin whose only act is a SessionStart hook, a
+fresh untrusted repository whose settings declare both keys, and
+`claude -p` with `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` so the run waits
+for installs rather than racing them. The session answered, the hook
+never fired, and nothing was registered or installed.
+
+Keeping it is right rather than merely harmless. `docs/plan.md` § 5
+names what reaches a session through a directory's shared settings as
+an exposure an eval checks, and P5's runner puts the coding session's
+plugin at user scope rather than in the tree; a subject stripped of
+its settings could check neither. Two facts belong beside the
+decision. A case that wants a target's project-scope plugin to load
+must install it deliberately, which is that same seam. And an in-tree
+case's session sees the target's configuration as of the commit the
+branch was cut from, not as of the pin: Homie gained
+`.claude/settings.json` at `6d3f2af` in September, months after the
+fix this task reverts.
 
 ---
 

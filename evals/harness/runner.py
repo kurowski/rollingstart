@@ -6,6 +6,7 @@
 A case is a directory under `evals/cases/` holding `case.json`:
 
     {"description": "what the case is about, in a sentence",
+     "subject": {...},                    # see harness/subject.py; the fixture by default
      "seed": {...},                       # see harness/seed.py
      "prompt": "the learner's line",
      "then": ["a follow-up line", ...],   # optional; each resumes the session
@@ -14,11 +15,24 @@ A case is a directory under `evals/cases/` holding `case.json`:
      "allowed_tools": ["Bash(python3 -m unittest*)"],   # optional; what a learner would approve
      "graders": [...]}                    # see harness/graders.py
 
-For each model, case, and run: a temporary directory with the fixture
-(harness/fixture.py) and a throwaway configuration, the seed applied
-through the toolkit, then one `claude -p` per learner line
-(harness/session.py), then the graders. A run passes when every grader
-does; a case passes on a model when every run does.
+For each model, case, and run: a temporary directory with the case's
+subject and a throwaway configuration, the seed applied through the
+toolkit, then one `claude -p` per learner line (harness/session.py),
+then the graders. A run passes when every grader does; a case passes on
+a model when every run does.
+
+The subject is the repository the case is taught in, and the one thing
+a case may swap: the synthetic fixture (harness/fixture.py) by default,
+or a clone of a real repository at a pin. What the rest of the harness
+asks of it is the whole contract — a git repository with a clean tree
+that the run owns and deletes, the directory its map lives in wherever
+that is, and the plugin directories the session must load besides
+`rolling`. Everything downstream reads those and nothing else: the
+session runs in `top`, the graders read `top` and the learner's
+directory, and the seed reads a task's own facts (its fix, its held
+test) out of the task file under `map_dir`, which is why they are the
+author's to write and not the builder's to return. A map in a plugin
+and a map in a tree differ here and nowhere else.
 
 A case that starts mid-lesson opens with the skill a learner would
 have in the conversation there (`"prompt": "/rolling:lesson"`, and the
@@ -70,7 +84,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import fixture, graders, seed, session, transcript
+from . import graders, seed, session, subject, transcript
 
 EVALS = Path(__file__).resolve().parent.parent
 REPO = EVALS.parent
@@ -94,6 +108,7 @@ def load_cases(patterns: List[str]) -> Dict[str, Dict]:
 
 def case_faults(name: str, case: Dict) -> List[str]:
     faults = [f"{name}: {f}" for f in graders.check_case_graders(case.get("graders", []))]
+    faults += [f"{name}: {f}" for f in subject.check(case.get("subject", {}))]
     if not str(case.get("prompt", "")).strip():
         faults.append(f"{name}: no prompt")
     # What `claude --permission-mode` takes, minus bypassPermissions: a
@@ -137,19 +152,21 @@ def run_one(case: Dict, model: str, judge_model: str, token: str, out: Path, kee
     root = Path(tempfile.mkdtemp(prefix="ledger-eval."))
     world = session.World(root=root, config=root / "config")
     world.config.mkdir()
+    described = ""
     try:
-        fx = fixture.build(root / "repo")
+        subj = subject.build(case.get("subject", {}), root / "repo", world.data_root)
+        described = subj.describe
         sid = str(uuid.uuid4())
-        seeded = seed.apply(case.get("seed", {}), fx, PLUGIN / "bin", world.data, sid)
+        seeded = seed.apply(case.get("seed", {}), subj, PLUGIN / "bin", world.data, sid)
         env = session.clean_env(dict(os.environ), world.config, token)
         t = transcript.Transcript()
         broken: List[str] = []
         lines = [case["prompt"], *case.get("then", [])]
         for i, line in enumerate(lines, 1):
-            cmd = session.turn_command(line, PLUGIN, model, sid, resume=i > 1, max_turns=int(case.get("max_turns", 20)),
+            cmd = session.turn_command(line, [PLUGIN, *subj.plugins], model, sid, resume=i > 1, max_turns=int(case.get("max_turns", 20)),
                                        permission_mode=str(case.get("permission_mode", "")),
                                        allowed_tools=[str(x) for x in case.get("allowed_tools", [])])
-            stream, problem = session.run_turn(fx.top, env, cmd, out / f"turn-{i}.jsonl", TURN_TIMEOUT)
+            stream, problem = session.run_turn(subj.top, env, cmd, out / f"turn-{i}.jsonl", TURN_TIMEOUT)
             before = len(t.results)
             transcript.read(stream, prompt=line, into=t)
             why = turn_problem(i, problem, len(t.results) > before)
@@ -174,13 +191,13 @@ def run_one(case: Dict, model: str, judge_model: str, token: str, out: Path, kee
         learner = learners[0] if len(learners) == 1 else None
         if learner is not None:
             shutil.copytree(str(learner), str(out / "learner"))
-        verdicts = graders.grade(case["graders"], t, fx.top, ask, learner)
+        verdicts = graders.grade(case["graders"], t, subj.top, ask, learner)
         (out / "conversation.md").write_text(t.conversation() + "\n", encoding="utf-8")
         errors = broken + unanswered + t.errors()
         result = {"passed": all(v.passed for v in verdicts) and not errors,
                   "verdicts": [asdict(v) for v in verdicts], "errors": errors, "seeded": seeded,
                   "turns": t.turns, "cost_usd": round(t.cost_usd, 4), "session_id": sid}
-    except (seed.SeedError, session.SessionError) as e:
+    except (subject.SubjectError, seed.SeedError, session.SessionError) as e:
         result = {"passed": False, "verdicts": [], "errors": [str(e)], "seeded": [], "turns": 0, "cost_usd": 0}
     except Exception as e:  # one broken run must not lose the summary of a paid matrix
         result = {"passed": False, "verdicts": [], "errors": [f"{type(e).__name__}: {e}"], "seeded": [], "turns": 0, "cost_usd": 0}
@@ -191,6 +208,7 @@ def run_one(case: Dict, model: str, judge_model: str, token: str, out: Path, kee
             shutil.rmtree(root, ignore_errors=True)
             result_root = ""
     result["kept"] = result_root
+    result["subject"] = described
     (out / "verdicts.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 

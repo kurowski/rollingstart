@@ -1,13 +1,16 @@
 """Running the tutor: `claude -p` with the plugin, in a world of its own.
 
-Every run gets a temporary directory holding the fixture repository
+Every run gets a temporary directory holding the subject's repository
 and a throwaway Claude Code configuration directory. Pointing
 CLAUDE_CONFIG_DIR at the throwaway keeps the maintainer's own
 settings, hooks, and installed plugins (an installed `rolling` among
 them) out of the session, and puts the plugin's data directory inside
 it, at `<config>/plugins/data/rolling-inline`, which is where the seed
 writes the learner. The plugin under test is loaded with
-`--plugin-dir`.
+`--plugin-dir`, and a map plugin the subject needs with a second one;
+every `--plugin-dir` plugin's data directory is a sibling of rolling's
+under `<config>/plugins/data/`, which is where the resolver looks for
+a registered map.
 
 The environment is the caller's, minus what would leak the caller's
 own session into the child (every `CLAUDE*` and `ANTHROPIC_*`
@@ -36,7 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-PLUGIN_DATA_NAME = "rolling-inline"   # what Claude Code calls a --plugin-dir plugin's data directory
+INLINE = "-inline"                    # what Claude Code appends for a --plugin-dir plugin's data directory
+PLUGIN_DATA_NAME = "rolling" + INLINE
 
 
 class SessionError(Exception):
@@ -51,7 +55,13 @@ class World:
     @property
     def data(self) -> Path:
         """Where the session's hook will point ROLLING_DATA."""
-        return self.config / "plugins" / "data" / PLUGIN_DATA_NAME
+        return self.data_root / PLUGIN_DATA_NAME
+
+    @property
+    def data_root(self) -> Path:
+        """Every plugin's data directory, rolling's and a map plugin's
+        among them: the directory the resolver scans for registrations."""
+        return self.config / "plugins" / "data"
 
 
 def clean_env(base: Dict[str, str], config: Path, token: str) -> Dict[str, str]:
@@ -76,10 +86,23 @@ def read_token(path: Path) -> str:
     return token
 
 
-def turn_command(prompt: str, plugin: Path, model: str, session_id: str, resume: bool, max_turns: int,
+def turn_command(prompt: str, plugins: Sequence[Path], model: str, session_id: str, resume: bool, max_turns: int,
                  permission_mode: str = "", allowed_tools: Sequence[str] = ()) -> List[str]:
-    cmd = ["claude", "-p", prompt, "--plugin-dir", str(plugin), "--model", model,
-           "--output-format", "stream-json", "--verbose", "--max-turns", str(max_turns)]
+    """One turn's command. PLUGINS is `rolling` and then whatever else
+    the subject needs loaded — a map plugin, when the map is not in the
+    target's tree; each gets its own --plugin-dir, which the CLI takes
+    repeated, and its own data directory under the throwaway config."""
+    cmd = ["claude", "-p", prompt]
+    for p in plugins:
+        cmd += ["--plugin-dir", str(p)]
+    # The subject's own tree may carry a .mcp.json: a real repository
+    # often does, and one of the targets here declares a server that
+    # `npx` downloads. An unapproved project server reports itself as
+    # pending rather than connecting, so this is not the only guard;
+    # it is the one that does not depend on what the approval default
+    # does next, and the tutor needs no MCP server of its own.
+    cmd += ["--strict-mcp-config"]
+    cmd += ["--model", model, "--output-format", "stream-json", "--verbose", "--max-turns", str(max_turns)]
     if permission_mode:
         cmd += ["--permission-mode", permission_mode]
     if allowed_tools:
