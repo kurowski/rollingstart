@@ -91,10 +91,11 @@ list.
 
 The tests of the tutor's behaviour, as distinct from its scripts:
 `evals/run`, a harness around `claude -p` (its contract is the header
-of `evals/harness/runner.py`). Each case seeds a learner in a small
-fixture repository, gives the tutor one learner line or a few, and
-grades what came back; an LLM judge reads what only a reader can
-tell.
+of `evals/harness/runner.py`). Each case seeds a learner in the
+repository it names as its subject — a small synthetic fixture, or a
+clone of a real one at a pin, with its map in that tree or in a
+plugin — gives the tutor one learner line or a few, and grades what
+came back; an LLM judge reads what only a reader can tell.
 
 Run it by hand, never in CI: on a change to a skill that could move
 the tutor's behaviour, on a new model, and at a checkpoint's exit.

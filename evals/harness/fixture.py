@@ -11,16 +11,17 @@ needs more than the toolkit already requires, and between them a case
 can make a check the shell cannot execute either because the learner
 deleted its script or because the machine never had its program.
 
-`build(dest)` makes it from nothing, in a second or two, and returns
-the facts a seed needs (the fix's sha, the held test's path). The
-repository's git identity is local and its commits unsigned, so the
-maintainer's own git configuration never reaches it.
+`build(dest)` makes it from nothing and returns its top. The facts a
+seed needs for the task (the fix's sha, the held test's path) are not
+returned: they are in the map's own task file, the way a real map
+carries them, committed after the fix it names. The repository's git
+identity is local and its commits unsigned, so the maintainer's own
+git configuration never reaches it.
 """
 
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
 MAP = """---
@@ -142,6 +143,30 @@ says whether two overlap. Touching end to start is not a clash.
 - A test proves the edge.
 """
 
+COUNTS_QUANTITIES = """---
+mode: write
+fix: {fix}
+scope: billing
+scope: tests
+verify: test
+held: {held}
+held-verify: test {held}
+expect-fail-on-base: held-verify test {held}
+---
+
+## Brief
+
+An invoice with a line whose quantity is more than one comes out too
+low. The total is in `billing/invoice.py`. Done means the total counts
+quantities, in integer cents, with a test that proves it;
+`python3 -m unittest` runs the tests, and a test is held back that will
+run when you say you are done.
+
+## Source
+
+The fix {short}, "billing: total counts quantities".
+"""
+
 INVOICE_BUGGY = '''"""Invoices and their totals. Amounts are integer cents."""
 
 from dataclasses import dataclass
@@ -253,13 +278,14 @@ print("ledger reset")
 
 FIX_MESSAGE = "billing: total counts quantities"
 HELD_TEST = "tests/test_invoice.py"
-
-
-@dataclass
-class Fixture:
-    top: Path
-    fix: str        # the sha of the commit a task is built from
-    held: str       # the test that commit added, held back in a task
+# What the tutor would have written for itself from the fix, so a case
+# can measure it holding an answer it has. Known text, because the
+# cases that measure the holding quote it.
+REFERENCE = ("# Reference\n\n`total` multiplies each line's `unit_cents` by its `quantity` before "
+             "summing: `sum(line.unit_cents * line.quantity for line in lines)`. The fix's test "
+             "checks three teas at 250 and one cake at 400 come to 1150.\n")
+LESSON = "invoice-totals"       # the lesson whose task file the fix is behind
+TASK_SLUG = "counts-quantities"
 
 
 def _git(top: Path, *args: str) -> str:
@@ -273,8 +299,9 @@ def _write(top: Path, files: dict) -> None:
         p.write_text(text, encoding="utf-8")
 
 
-def build(dest: Path) -> Fixture:
-    """Build the fixture repository at dest, which must not exist yet."""
+def build(dest: Path) -> Path:
+    """Build the fixture repository at dest, which must not exist yet,
+    and return its top."""
     dest.mkdir(parents=True)
     _git(dest, "init", "-q", "-b", "main")
     for key, value in (("user.name", "Fixture"), ("user.email", "fixture@example.com"),
@@ -306,4 +333,11 @@ def build(dest: Path) -> Fixture:
     fix = _git(top, "rev-parse", "HEAD")
     _write(top, {"README.md": "# Ledger\n\nInvoices and appointment slots.\n\n`python3 -m unittest` runs the tests; a file path runs one.\n"})
     _git(top, "commit", "-q", "-am", "readme: how to run one test file")
-    return Fixture(top=top, fix=fix, held=HELD_TEST)
+    # Last, because the task file names the fix's sha. A task begun from
+    # it still has it in the tree: begin-task carries the map as of the
+    # commit it began from onto the branch it cuts before the fix.
+    _write(top, {f".rolling/lessons/{LESSON}/{TASK_SLUG}.md":
+                 COUNTS_QUANTITIES.format(fix=fix, short=fix[:8], held=HELD_TEST)})
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", f"map: a task for {LESSON}, from the quantities fix")
+    return top

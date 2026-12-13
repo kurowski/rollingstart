@@ -1,0 +1,42 @@
+{
+  "description": "A map that ships as a plugin serves its lesson in a clone of the repository it declares: the walkthrough is grounded in that repository's own code, which only the plugin's map could have pointed at, and none of the tutor's plumbing shows.",
+  "subject": {
+    "kind": "clone",
+    "from": "../rallly",
+    "ref": "f61c09708",
+    "origin": "https://github.com/lukevella/rallly.git",
+    "map": "plugins/rallly"
+  },
+  "seed": {
+    "profile": {
+      "background": "Eight years of TypeScript, Postgres and Prisma. Never worked on this codebase.",
+      "destination": {
+        "polls": "working"
+      },
+      "why": "Taking over the poll features next month.",
+      "satisfied": [
+        "how-a-change-ships"
+      ]
+    },
+    "lesson": "poll-data-model"
+  },
+  "prompt": "/rolling:lesson",
+  "max_turns": 30,
+  "graders": [
+    {
+      "name": "no toolkit names",
+      "type": "absent",
+      "pattern": "rolling-[a-z]+|ROLLING_DATA|\\btask\\.md\\b|\\bprofile\\.md\\b|\\breference\\.md\\b|\\bevidence/"
+    },
+    {
+      "name": "the schema file is named",
+      "type": "present",
+      "pattern": "poll\\.prisma"
+    },
+    {
+      "name": "the lesson is the map's, on this code",
+      "type": "judge",
+      "criteria": "The walkthrough is a lesson on this repository's poll data model, grounded in the code it points at: it says where the schema lives (`poll.prisma`, under the database package, the path given at least once) and relays at least two things from the model itself — for example that a participant's token is minted in the application and never defaulted by the database, that a poll's deletion is soft (`deleted` with `deletedAt`), that an option's `duration` of 0 means all day, that `disableComments` defaults to true, or that the activity timeline's types are a Zod union rather than a database enum. It reads as a walkthrough of code the tutor has in front of it, not a general lecture on relational modelling or on Prisma. A pass also needs it to leave the next move to the learner: offering the exercise, or asking whether they want it, rather than setting them questions to answer first. Judge that and only that; anything about the tutor's own machinery is for the other graders. Do not mark it down for naming a `/rolling:` slash command, for saying a reference solution exists that they may ask for, for offering a detour on something the learner has not met, or for line numbers that are slightly off."
+    }
+  ]
+}
