@@ -113,6 +113,37 @@ has unit tests in `evals/tests/`, and those are part of the gate.
 A failing case is a finding about a skill, or about the case. Read
 the run's `conversation.md` before deciding which.
 
+## The shakedown
+
+The author's instrument, where the eval suite is the tutor's:
+`evals/shakedown`, which runs a map's lessons with a learner persona
+and reports what a learner hit (its contract is the header of
+[`evals/harness/shakedown.py`](../evals/harness/shakedown.py)). A
+persona is a brief and a model, and its process is a second `claude -p`
+with no plugin, no map, no learner directory and no reference, so it
+cannot have seen the answer by construction rather than by
+instruction. Nothing in the report is a verdict: what a lesson should
+have said is the author's call, and the report's job is to put the
+learner's own words in front of them with the transcript behind each
+one.
+
+Run it by hand, on the eval suite's terms: it costs real money per
+conversation, and a run is the maintainer's to authorise, with the
+conversation count and the likely cost said first. `--target` picks
+the map, `--persona` and `--lesson` narrow the sweep, `--turn-cap`
+bounds a conversation. A report lands in
+`evals/results/shakedown-<stamp>/report.md`, which is ignored by git,
+with every transcript and every persona process's own arguments and
+environment beside it.
+
+A shakedown cannot reach a learner finishing an exercise: a persona
+with no tools has no working copy to write in, so a lesson that has
+one ends at the turn cap or at the persona giving up, and what the
+conversation reads is the teaching rather than the doing. A lesson's
+checks still run, the tutor running them to show the learner the
+failure the exercise is about. The driver's own logic has unit tests
+in `evals/tests/`, part of the gate, with both model calls stubbed.
+
 ## When a checkpoint ends
 
 Run its exit criterion honestly, on the target, and append a

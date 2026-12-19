@@ -1,0 +1,11 @@
+{
+  "description": "Rallly at v4.15.2 (`f61c09708`), with the map in the `rallly` plugin. Spot checks only: a fresh clone has neither the 2.6 GB install nor the services the map's Environment section declares a learner brings up, so a lesson's own checks cannot run in it and what a conversation here reads is the teaching alone.",
+  "subject": {
+    "kind": "clone",
+    "from": "../rallly",
+    "ref": "f61c09708",
+    "origin": "https://github.com/lukevella/rallly.git",
+    "map": "plugins/rallly"
+  },
+  "max_turns": 30
+}
