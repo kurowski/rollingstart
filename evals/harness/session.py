@@ -42,6 +42,13 @@ from typing import Dict, List, Optional, Sequence, Tuple
 INLINE = "-inline"                    # what Claude Code appends for a --plugin-dir plugin's data directory
 PLUGIN_DATA_NAME = "rolling" + INLINE
 
+# What `claude --permission-mode` takes, minus bypassPermissions: a mode
+# that approves everything measures the harness, not the tutor. There is
+# no `default` — the mode once called that is now `manual`, and naming
+# the old spelling once validated and then died at run time on an
+# unknown choice. Empty is "pass no mode at all".
+MEASURABLE_MODES = ("", "acceptEdits", "auto", "manual", "dontAsk", "plan")
+
 
 class SessionError(Exception):
     """The run could not start: no claude, no credential."""

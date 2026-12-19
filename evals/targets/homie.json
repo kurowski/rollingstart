@@ -1,0 +1,14 @@
+{
+  "description": "Homie at `4456975`, the commit its in-tree map is committed at. The map was read at `v0.7.0` (`d09af90`), and the five commits between the two add the map, the settings file and two documentation lines and no Go at all, so every path, line and sha the map names is true of the tree a lesson runs in. Four `go` commands, no services and no install, so a lesson's checks run.",
+  "subject": {
+    "kind": "clone",
+    "from": "../homie",
+    "ref": "4456975"
+  },
+  "max_turns": 30,
+  "allowed_tools": [
+    "Bash(go build*)",
+    "Bash(go vet*)",
+    "Bash(go test*)"
+  ]
+}

@@ -111,12 +111,7 @@ def case_faults(name: str, case: Dict) -> List[str]:
     faults += [f"{name}: {f}" for f in subject.check(case.get("subject", {}))]
     if not str(case.get("prompt", "")).strip():
         faults.append(f"{name}: no prompt")
-    # What `claude --permission-mode` takes, minus bypassPermissions: a
-    # mode that approves everything measures the harness, not the tutor.
-    # There is no `default` — the mode once called that is now `manual`,
-    # and a case that named the old spelling validated here and then died
-    # at run time on an unknown choice.
-    if case.get("permission_mode", "") not in ("", "acceptEdits", "auto", "manual", "dontAsk", "plan"):
+    if case.get("permission_mode", "") not in session.MEASURABLE_MODES:
         faults.append(f"{name}: permission_mode {case['permission_mode']!r} is not one to measure in")
     if not isinstance(case.get("allowed_tools", []), list):
         faults.append(f"{name}: allowed_tools is not a list")

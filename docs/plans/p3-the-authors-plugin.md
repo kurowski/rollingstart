@@ -91,7 +91,7 @@ here.
 
 | Mechanism | Sub-scope | Result |
 |---|---|---|
-| A `claude -p` process with no tools at all answers in a learner's voice from a persona brief and a transcript, rather than refusing, asking to use a tool, or narrating that it is role-playing | 3.5 | *pending* |
+| A `claude -p` process with no tools at all answers in a learner's voice from a persona brief and a transcript, rather than refusing, asking to use a tool, or narrating that it is role-playing | 3.5 | **Confirmed** 2026-12-13, Claude Code 2.1.346, four turns on `claude-sonnet-5` with `--tools ""` and `--no-session-persistence`, the transcript a real one (`20261126-233757`, the Rallly walkthrough). Each turn answered in the first person, none refused, asked for a tool, or said it was playing a part. The brief steers the level, which is what makes the instrument worth running: on the same transcript the expert persona argued the enum trade-off from `ALTER TYPE` semantics, while the novice reasoned in TypeScript unions and said "I genuinely don't know what a migration is yet" — the lesson had used the word twice. A persona told it may end a message with a `STOP:` line used it on a tutor that answered "read it again" twice, giving as its reason that it was not making progress, and did not use it on the good transcript. Stdin must be `DEVNULL`, as the judge's already is, or the CLI waits seconds for input that never comes |
 | `claude -p` takes two `--plugin-dir` flags, so a case can load `rolling` and a map plugin together | 3.4 | **Confirmed** 2026-11-18, Claude Code 2.1.327. Both accepted and both loaded: each plugin's own SessionStart hook fired, `rolling`'s into its data directory and `rallly`'s writing its root. A `--plugin-dir` plugin's data directory is `<name>-inline`, so the two sit as siblings under `<config>/plugins/data/`, which is the directory `mapsource.registrations()` iterates, and `rolling-inline` carries no `root` file so it is skipped as its docstring says |
 | A target clone can be stood up cheaply enough to be worth doing per run: Homie's Go tree against a warm module cache, against the few seconds the synthetic fixture takes. Rallly's checks want a 2.6 GB `node_modules` and a database, so its cases point at a prepared clone rather than a fresh one | 3.4 | **Confirmed** 2026-11-18, measured here. The synthetic fixture's `build()` takes **0.06s** over three runs, not the second or two its docstring claims. Homie at `79f3d5f`: a `git clone` from a local checkout is 0.04-0.14s for a 4.6 MB tree, and against a warm module cache (993 MB) `go build ./...` is 0.89s, `go vet ./...` 1.65s, `go test ./...` 2.16s over 13 packages all green - about **3s a run**, or 10s when the build cache is cold for that clone, so a fresh clone per run is affordable for the Go target. Rallly is the other way about: the clone is cheap (0.32s for 94 MB at `f61c09708`) but `node_modules` is **2.6 GB**, nothing exists at this machine's `pnpm store path` so an install fetches from the network, and the map's own Environment section makes postgres, redis, an S3 stand-in and a mail catcher a precondition the learner brings up: unit tests mock the database, while the database operations and the integration specs need it. Its cases point at a prepared clone, as the plan said. One thing to know when writing a case: homie declares `test: go test` and `vet: go vet` bare, and the module root holds no Go files, so both fail with "no Go files" unless the verifier line supplies a path, which `docs/map.md` § 226-227 says it may |
 | A map plugin's SessionStart registration hook fires in a throwaway `CLAUDE_CONFIG_DIR` and writes its root where `rolling`'s resolver scans, so a plugin map resolves inside a harness run at all | 3.4 | **Confirmed** 2026-11-18, Claude Code 2.1.327, end to end: in a scratch repository whose origin is the URL the plugin declares, a `claude -p` session answered `rolling-show map-check` with `MAP: ok (.../plugins/rallly; plugin rallly@inline 4.15.4)`. Each link observed rather than assumed: the map plugin's hook writes `rallly-inline/root`; `claude -p` sets `CLAUDE_ENV_FILE`, into which `rolling-session-start` writes `export ROLLING_DATA=<config>/plugins/data/rolling-inline`, and the Bash tool's environment carries it, since unset the same command reports that instead; and `resolve()` then matches. Away from a session it takes five spellings of the declared origin (https bare and with `.git`, scp-style, `ssh://`, mixed case with a trailing slash) and refuses four near misses (another owner, `rallly-fork`, a local path, no origin at all), each refusal naming what the repository is and what is installed. A `--plugin-dir` map labels itself `rallly@inline`, the data directory's suffix standing where a marketplace would. `../rallly-spike` at `f61c09708` resolves with no notes, the declared `v4.15.2` being HEAD; a clone without the tag resolves and is told to fetch |
@@ -373,7 +373,7 @@ fix this task reverts.
 
 ---
 
-### 3.5 — The persona, and the shakedown's report [PENDING]
+### 3.5 — The persona, and the shakedown's report [COMPLETE]
 
 The instrument. Branch `p3.5/shakedown`; depends on 3.4. Done when: a
 persona is a brief (a background, a destination, what they have done
@@ -396,6 +396,119 @@ whose four `go` commands need no services and no install, so a
 lesson's checks actually run; Rallly gets single-lesson spot checks
 instead, because its checks want the 2.6 GB install and a database
 and a distorted run teaches nothing about the map.
+
+Delivered in #71: `evals/harness/shakedown.py`, whose header is the
+contract, with `evals/shakedown` over it; a target, the pin of a
+repository plus what the tutor's session is given, in
+`evals/targets/<name>.json`; personas in
+`evals/personas/<target>/<slug>.md`, under the target because a
+destination names that map's own regions, which is also the shape an
+author's tree will have; and 53 unit tests in `evals/tests/`, the
+tutor's call stubbed at `session.run_turn` and the persona's at the
+one function that is only its process, so that the command it builds,
+the isolation check and the evidence are the real ones. Three choices
+the done-when left open. **What a learner hit is what the persona
+marked**: the brief lets it end a message with `ASSUMED:`,
+`UNANSWERED:`, `GUESSED:` or `STOP:`, and the driver lifts that block
+off before the tutor sees it. A judge reading each transcript would
+catch more, and was rejected: a model making claims about the
+conversation is the verdict this report exists not to carry, the
+done-when says *two* `claude -p` calls, and a sentinel parser is the
+only one of the three whose logic a unit test can hold. Beside the
+marks go the readings that need no model at all — how it ended, the
+turn counts, both costs, and every command the tutor ran with whether
+it came back an error. **The ending is read from the learner's own
+directory**: the open-lesson marker, which `rolling-close-task`
+removes, with an open detour read first because a detour overwrites it
+with its own step's slug. **A persona is seeded, not interviewed**:
+its background, destination, why and satisfied list are written as
+the learner's profile through `rolling-write profile`, so the tutor is
+told exactly what the persona knows and a lesson pitched over its head
+is a finding about the lesson rather than about an intake the harness
+skipped.
+
+Two facts found by building it. Homie's map is committed at
+`4456975`, five commits after the `v0.7.0` (`d09af90`) its own prose
+says it was read at, so a target pinned at the commit the map
+describes has no map in it at all — the first clone came back with
+zero lessons. The five commits between add the map, the settings
+file and two documentation lines and no Go, so `4456975` is both the
+commit that has the map and a tree whose code is what the map
+describes. And a shakedown cannot reach a learner *finishing* an
+exercise: a persona with no tools has no working copy to write in, so
+a lesson that has one ends at the turn cap or at the persona giving
+up, and only an `exercise: none` lesson can end on the lesson
+closing. What a conversation reads is the teaching, not the doing.
+
+**The cost, measured, which the done-when asks for before a full-map
+run.** Run `shakedown-20261218-160923`: Homie at `4456975`, the
+`package-backends` lesson, the `new-to-go` persona on
+`claude-sonnet-5`, the tutor on `claude-opus-5-5`, turn cap 6. It
+ended on the cap after six learner turns and 31 tutor turns, and cost
+**$6.98 the tutor and $0.32 the persona**. That is three to four
+times the $1.50–3.00 estimated from P2's own numbers before it ran,
+and the estimate was wrong in a way worth keeping: the dear part is
+not the conversation but what the tutor does inside it. This one built
+the exercise — `begin-task`, `write task`, `write reference`,
+`verify --on-base`, `verify --on-reference`, `keep-task` — and read
+three files whole, across seven resumed turns that each re-send a
+session that has grown. So **a full Homie sweep is about $84**, six
+lessons against two personas, not the $18–36 said beforehand. P2's
+unpriced $25 line item is exactly the thing this clause exists to
+prevent, and the measurement earned its place.
+
+**What the one conversation surfaced, and what it says about the
+instrument.** The persona answered in the first person every turn,
+never refused, never asked for a tool and never narrated, and it used
+two of the four marks unprompted (`UNANSWERED` four times, `GUESSED`
+once; `STOP` was confirmed in the 2026-12-13 probe, `ASSUMED` is still
+unexercised). Two of the five marks are findings about the lesson: at
+turn 1 the walkthrough closed part one with an offer and left the
+learner's own guess about where the double-check happens unanswered,
+and at turn 4 the learner had "only line-number pointers so far" for
+`pacman.go` and `manager_test.go`. But **two of the five are artefacts
+of the instrument** — at turns 5 and 6 the persona asked whether it
+had edit access to the files and how to get its change into
+`pacman.go` "given I have no independent file/editor access from this
+session". A tool-less persona cannot tell "the lesson did not explain
+this" from "I cannot open the file", and on a lesson with an exercise
+it spends its late turns on the second. That is the instrument's
+central limit and it is not settled. Telling the brief it has the
+repository open would turn those into a real learner's line, at the
+risk a persona then claims to have read what it has not, which is why
+the brief says it has no copy of the code; capping the conversation
+before the exercise is offered would read the walkthrough only; and
+filtering them by hand is what an author does today. The maintainer's
+to settle before the full-map run, since it decides what three-quarters
+of that $84 buys.
+
+Round one of the review, all taken: `run.json` and the learner's
+directory written inside the `finally` with the copy's own failure
+caught, so a conversation that broke still leaves its record and
+cannot take the run's report with it, and the report rewritten after
+every conversation rather than after the last, an interrupt being a
+`BaseException`; a learner directory the driver cannot find made an
+error of the run rather than `CLOSED`, which was the most favourable
+ending in the vocabulary and would have made a harness fault read as
+every lesson landing perfectly; a mark the model wrapped over two
+lines folded into the mark instead of being handed to the tutor as the
+learner's next line; `permission_mode` checked against
+`session.MEASURABLE_MODES`, now one list the runner shares, because a
+wrong spelling kills every conversation of a paid run on turn 1 and
+the runner has paid that bill once already; the report pointing at
+`persona-<turn>.json` as well as the transcript, a turn that ended on
+a mark never having reached the transcript at all; `PWD` set to the
+directory the persona actually runs in, since `clean_env` passes the
+author's through and it named this repository; the kept environment
+cut to every variable's name plus the values of the ones the isolation
+claim turns on, the first run's record having written 107 variables of
+the maintainer's machine into a file the plan quotes; and the
+conversation count printed before the first one rather than after the
+last. Declined: `--strict-mcp-config` on the persona's command, since
+`--tools ""` means no tool exists through which a server could be
+reached, which is the stronger guarantee; and skipping a lesson
+outside a persona's destination, which wants the map's regions parsed
+in the driver when `--lesson` already does it by hand.
 
 ---
 
